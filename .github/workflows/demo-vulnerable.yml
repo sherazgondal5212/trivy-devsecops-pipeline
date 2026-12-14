@@ -1,0 +1,47 @@
+name: Demo - Vulnerable Image (expected to FAIL)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  scan-vulnerable:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show which Dockerfile is scanned
+        run: |
+          echo "Scanning: Dockerfile.vulnerable"
+          grep -n "^FROM" Dockerfile.vulnerable
+
+      - name: Build vulnerable image
+        run: docker build -f Dockerfile.vulnerable -t trivy-demo:vulnerable .
+
+      - name: Trivy scan (SARIF report)
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: trivy-demo:vulnerable
+          format: sarif
+          output: trivy-vulnerable.sarif
+          severity: HIGH,CRITICAL
+          exit-code: 0
+
+      - name: Upload SARIF to GitHub Security tab
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-vulnerable.sarif
+          category: vulnerable-demo
+
+      - name: Trivy gate (expected to FAIL)
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: trivy-demo:vulnerable
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: 1
