@@ -1,0 +1,110 @@
+name: Build, Test and Trivy Security Scan
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      dockerfile:
+        description: "Dockerfile to scan (Dockerfile = secure, Dockerfile.vulnerable = demo failure)"
+        required: true
+        default: "Dockerfile"
+        type: choice
+        options:
+          - Dockerfile
+          - Dockerfile.vulnerable
+
+permissions:
+  contents: read
+  security-events: write   # needed to upload SARIF
+
+env:
+  IMAGE_NAME: trivy-demo
+  DOCKERFILE: ${{ github.event.inputs.dockerfile || 'Dockerfile' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install and run unit tests
+        working-directory: app
+        run: |
+          pip install -r requirements.txt pytest
+          python -m pytest -q
+
+  security-scan:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # 1) Shift-left: scan repo files (IaC / Dockerfile misconfig + secrets)
+      - name: Trivy config and secret scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scanners: misconfig,secret
+          severity: HIGH,CRITICAL
+          exit-code: 0           # report only; image gate below enforces
+
+      # 2) Build image
+      - name: Build image
+        run: docker build -f "$DOCKERFILE" -t "$IMAGE_NAME:${{ github.sha }}" .
+
+      # 3) Report: SARIF for GitHub Security tab (never fails the job)
+      - name: Trivy scan (SARIF report)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ env.IMAGE_NAME }}:${{ github.sha }}
+          format: sarif
+          output: trivy-results.sarif
+          severity: HIGH,CRITICAL
+          exit-code: 0
+
+      - name: Upload SARIF to GitHub Security tab
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-results.sarif
+
+      # 4) Gate: fail the pipeline on HIGH/CRITICAL
+      - name: Trivy gate (fail on HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ env.IMAGE_NAME }}:${{ github.sha }}
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: 1
+
+      - name: Keep scan report as artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-sarif-report
+          path: trivy-results.sarif
+
+  # Optional: push to Amazon ECR only if the gate passed (enable after AWS OIDC setup)
+  # push-to-ecr:
+  #   needs: security-scan
+  #   if: github.ref == 'refs/heads/main'
+  #   runs-on: ubuntu-latest
+  #   permissions:
+  #     id-token: write
+  #     contents: read
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - uses: aws-actions/configure-aws-credentials@v4
+  #       with:
+  #         role-to-assume: arn:aws:iam::<ACCOUNT_ID>:role/github-actions-ecr-push
+  #         aws-region: us-east-1
+  #     - uses: aws-actions/amazon-ecr-login@v2
+  #     - run: |
+  #         docker build -t $ECR_REGISTRY/trivy-demo:${{ github.sha }} .
+  #         docker push $ECR_REGISTRY/trivy-demo:${{ github.sha }}

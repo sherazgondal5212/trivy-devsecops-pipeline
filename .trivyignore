@@ -1,0 +1,3 @@
+# Accepted risks only. Every entry needs: CVE id, reason, owner, expiry date.
+# Example:
+# CVE-0000-00000  # reason: no fix upstream, not reachable | owner: sheraz | expires: 2027-03-01

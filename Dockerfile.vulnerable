@@ -1,0 +1,14 @@
+# ---- Intentionally vulnerable image (expected to FAIL the Trivy gate) ----
+# Old EOL base + outdated dependencies. For demonstration only. Never deploy.
+FROM python:3.8-slim-buster
+
+WORKDIR /app
+
+COPY app/requirements-vulnerable.txt .
+RUN pip install --no-cache-dir -r requirements-vulnerable.txt
+
+COPY app/app.py .
+
+# Runs as root on purpose (Trivy misconfig finding)
+EXPOSE 8080
+CMD ["gunicorn", "-b", "0.0.0.0:8080", "app:app"]
