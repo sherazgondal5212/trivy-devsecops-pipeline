@@ -46,7 +46,7 @@ jobs:
 
       # 1) Shift-left: scan repo files (IaC / Dockerfile misconfig + secrets)
       - name: Trivy config and secret scan
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@0.35.0
         with:
           scan-type: fs
           scanners: misconfig,secret
@@ -59,7 +59,7 @@ jobs:
 
       # 3) Report: SARIF for GitHub Security tab (never fails the job)
       - name: Trivy scan (SARIF report)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@0.35.0
         with:
           image-ref: ${{ env.IMAGE_NAME }}:${{ github.sha }}
           format: sarif
@@ -75,7 +75,7 @@ jobs:
 
       # 4) Gate: fail the pipeline on HIGH/CRITICAL
       - name: Trivy gate (fail on HIGH/CRITICAL)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@0.35.0
         with:
           image-ref: ${{ env.IMAGE_NAME }}:${{ github.sha }}
           format: table
